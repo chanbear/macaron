@@ -197,6 +197,13 @@ function select(c) {
   renderDetail();
 }
 
+// #bal=1000&super=8@47319 → 이 브라우저에 저장 (#뒤는 서버로 전송되지 않음)
+for (const [k, v] of new URLSearchParams(location.hash.slice(1))) {
+  const [qty, avg] = v.split('@').map(Number);
+  if (k === 'bal' && Number.isFinite(qty)) store.set('bal', qty);
+  else if (COINS.some(c => c.id === k) && qty >= 0 && avg >= 0) store.set('hold:' + k, JSON.stringify({qty, avg}));
+}
+if (location.hash) history.replaceState(null, '', location.pathname);
 showBal(store.get('bal'));
 $('bal').addEventListener('input', () => { store.set('bal', balance()); renderDetail(); });
 $('bal').addEventListener('change', () => showBal(balance()));
