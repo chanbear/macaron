@@ -29,10 +29,15 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--down);outline-o
 .side label{display:flex;justify-content:space-between;align-items:center;margin:8px 0;gap:8px}
 dl{display:grid;grid-template-columns:1fr auto;gap:6px 8px;margin:12px 0}
 dd{margin:0;text-align:right}
+.trade{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.trade button{border:0;border-radius:6px;padding:10px;font:700 15px inherit;font-family:inherit;color:#fff;cursor:pointer;background:var(--up)}
+.trade #sell{background:var(--down)}
+.trade button:hover{filter:brightness(1.15)}
+.trade button:active{transform:translateY(1px)}
 @media(max-width:900px){.layout{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}#chart{height:300px}}
 </style>
 <header>
-  <div><h1>🍪 마카롱 거래소</h1><span class="dim">시세 2026-12-19 23:02 · 그래프 12-19 0시 ~ 23시 · 자동 갱신 아님</span></div>
+  <div><h1>🍪 마카롱 거래소</h1><span class="dim" id="stamp">시세 불러오는 중</span></div>
   <label>보유 잔액 <input id="bal" type="number" min="0" placeholder="원"></label>
 </header>
 <main class="layout">
@@ -48,13 +53,16 @@ dd{margin:0;text-align:right}
   <aside class="side">
     <div id="signal"></div>
     <label>현재가 <input id="now" type="number" min="1"></label>
-    <label>내 매수가 <input id="bought" type="number" min="0" placeholder="없으면 비움"></label>
+    <label>수량 <input id="qty" type="number" min="1" placeholder="개"></label>
+    <div class="trade"><button id="buy">매수</button><button id="sell">매도</button></div>
+    <p id="msg" role="status"></p>
     <dl id="order"></dl>
-    <p class="dim">수수료는 살 때·팔 때 각 5%. 입력값은 이 브라우저에만 저장돼요.</p>
+    <p class="dim">수수료는 살 때·팔 때 각 5%. 매수·매도 버튼은 이 페이지에 <b>기록만</b> 해요. 게임에서는 복사된 명령어를 직접 실행해야 해요. 기록은 이 브라우저에만 저장돼요.</p>
   </aside>
 </main>
 <script>
-const FEE = 0.05, M = 10000, STAMP = '2302:';
+const FEE = 0.05, M = 10000;
+let STAMP = '2302:', END = 23;
 const COINS = [
   {id:'normal', name:'일반 마카롱', icon:'🟢', now:844, h:[658,558,565,524,747,661,698,599,707,726,739,677,681,658,714,812,1050,1193,1078,1064,1037,1242,825,844]},
   {id:'super', name:'슈퍼 마카롱', icon:'🔵', now:50044, h:[74023,74940,65493,33275,37977,33315,45942,56454,55530,39351,38685,43689,57567,71128,68879,62167,65804,58565,66674,60111,59842,64744,60076,50044]},
@@ -84,7 +92,18 @@ const store = {
 };
 const $ = id => document.getElementById(id);
 const nowOf = c => Number(store.get(STAMP + c.id)) || c.now;
-const boughtOf = c => Number(store.get(c.id + 'bought'));
+const holdOf = c => { try { return JSON.parse(store.get('hold:' + c.id)) || {qty: 0, avg: 0}; } catch { return {qty: 0, avg: 0}; } };
+const boughtOf = c => holdOf(c).avg;
+function trade(hold, bal, side, n, price) {
+  if (!Number.isInteger(n) || n < 1) return {error: '수량을 1 이상의 정수로 입력하세요.'};
+  if (side === 'buy') {
+    const cost = Math.ceil(n * price * (1 + FEE));
+    if (cost > bal) return {error: `잔액이 ${won(cost - bal)} 모자라요.`};
+    return {bal: bal - cost, hold: {qty: hold.qty + n, avg: (hold.avg * hold.qty + price * n) / (hold.qty + n)}};
+  }
+  if (n > hold.qty) return {error: `보유 수량은 ${num(hold.qty)}개예요.`};
+  return {bal: bal + Math.floor(n * price * (1 - FEE)), hold: {qty: hold.qty - n, avg: n === hold.qty ? 0 : hold.avg}};
+}
 const change = c => { const r = (nowOf(c) - c.h[0]) / c.h[0] * 100; return [r >= 0 ? 'up' : 'down', (r >= 0 ? '▲ ' : '▼ ') + Math.abs(r).toFixed(2) + '%']; };
 let coin = COINS[0];
 
@@ -103,7 +122,7 @@ function renderChart() {
   const all = [...coin.h, nowOf(coin)], min = Math.min(...all), max = Math.max(...all), pad = (max - min) * .08;
   const x = i => 8 + i * (W - 80) / (all.length - 1), y = v => 10 + (max + pad - v) * (H - 36) / (max - min + 2 * pad);
   const color = `var(--${change(coin)[0]})`, pts = all.map((v, i) => `${x(i)},${y(v)}`).join(' ');
-  const label = i => i < coin.h.length ? i % 24 + '시' : '현재';
+  const label = i => i < coin.h.length ? (END + 1 + i) % 24 + '시' : '현재';
   const grid = [0, 1, 2, 3, 4].map(k => { const v = min + (max - min) * k / 4; return `<line x1="0" x2="${W - 66}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${W - 62}" y="${y(v) + 4}" fill="var(--dim)" font-size="11">${short(v)}</text>`; }).join('');
   const times = all.map((_, i) => i % 4 === 0 ? `<text x="${x(i)}" y="${H - 6}" fill="var(--dim)" font-size="11" text-anchor="${i ? 'middle' : 'start'}">${label(i)}</text>` : '').join('');
   const band = (q, c) => `<line x1="0" x2="${W - 66}" y1="${y(quantile(coin.h, q))}" y2="${y(quantile(coin.h, q))}" stroke="var(--${c})" stroke-dasharray="6 4"/>`;
@@ -127,8 +146,8 @@ function renderDetail() {
   $('stats').innerHTML = [['24h 최고', Math.max(...coin.h)], ['24h 최저', Math.min(...coin.h)], ['매수선', quantile(coin.h, .25)], ['매도선', quantile(coin.h, .75)]]
     .map(([k, v]) => `<div><span class="dim">${k}</span><b>${won(v)}</b></div>`).join('');
   $('signal').innerHTML = `<span class="badge ${cls}" style="font-size:20px;padding:4px 16px">${tag}</span><p>${text}</p>`;
-  $('order').innerHTML = [['살 수 있는 개수', num(qty) + '개'], ['필요 금액(수수료 포함)', won(qty * now * (1 + FEE))], ['손익분기 판매가', won(breakEven(bought || now))],
-    ...(bought ? [['개당 손익', won(now * (1 - FEE) - bought * (1 + FEE))]] : [])]
+  $('order').innerHTML = [['살 수 있는 개수', num(qty) + '개'], ['필요 금액(수수료 포함)', won(qty * now * (1 + FEE))], ['손익분기 판매가', won(breakEven(bought || now))], ['보유 수량', num(holdOf(coin).qty) + '개'],
+    ...(bought ? [['평균 매수가', won(bought)], ['개당 손익', won(now * (1 - FEE) - bought * (1 + FEE))]] : [])]
     .map(([k, v]) => `<dt class="dim">${k}</dt><dd>${v}</dd>`).join('');
   renderChart();
 }
@@ -136,7 +155,6 @@ function renderDetail() {
 function select(c) {
   coin = c;
   $('now').value = nowOf(c);
-  $('bought').value = store.get(c.id + 'bought');
   renderList();
   renderDetail();
 }
@@ -144,7 +162,15 @@ function select(c) {
 $('bal').value = store.get('bal');
 $('bal').addEventListener('input', () => { store.set('bal', $('bal').value); renderDetail(); });
 $('now').addEventListener('input', () => { store.set(STAMP + coin.id, $('now').value); renderList(); renderDetail(); });
-$('bought').addEventListener('input', () => { store.set(coin.id + 'bought', $('bought').value); renderList(); renderDetail(); });
+for (const side of ['buy', 'sell']) $(side).addEventListener('click', () => {
+  const n = Number($('qty').value), r = trade(holdOf(coin), Number($('bal').value) || 0, side, n, nowOf(coin));
+  if (r.error) { $('msg').textContent = r.error; return; }
+  store.set('hold:' + coin.id, JSON.stringify(r.hold)); store.set('bal', r.bal); $('bal').value = r.bal;
+  const cmd = side === 'buy' ? '/마카롱구매' : '/마카롱판매';
+  navigator.clipboard?.writeText(cmd).catch(() => {});
+  $('msg').textContent = `${n}개 ${side === 'buy' ? '매수' : '매도'} 기록. 게임에서 ${cmd} 를 실행하세요.`;
+  renderList(); renderDetail();
+});
 $('list').addEventListener('click', e => { const row = e.target.closest('.row'); if (row) select(COINS.find(c => c.id === row.dataset.id)); });
 $('chart').addEventListener('pointermove', e => {
   const box = $('chart').getBoundingClientRect(), {all, x, y, label, W} = geo;
@@ -157,8 +183,21 @@ $('chart').addEventListener('pointermove', e => {
 });
 addEventListener('resize', renderChart);
 select(coin);
+async function load() {
+  try {
+    const d = await (await fetch('data.json?t=' + Date.now())).json();
+    COINS.forEach(c => { c.now = d.now[c.id]; c.h = d.h[c.id]; });
+    STAMP = d.day + d.updated + ':'; END = d.end;
+    $('stamp').textContent = `시세 ${d.day} ${d.updated} · 약 5분마다 갱신`;
+    if (document.activeElement === $('now')) { renderList(); renderDetail(); } else select(coin);
+  } catch { $('stamp').textContent = '시세를 불러오지 못했어요. 저장된 값을 보여줘요.'; }
+}
+load();
+setInterval(load, 60000);
 
 // self-check
+console.assert(trade({qty:0,avg:0}, 1000, 'buy', 1, 100).bal === 895 && trade({qty:1,avg:100}, 0, 'sell', 1, 100).bal === 95);
+console.assert(trade({qty:0,avg:0}, 0, 'buy', 1, 100).error && trade({qty:0,avg:0}, 0, 'sell', 1, 100).error);
 console.assert(COINS.every(c => c.h.length === 24), '시간별 값은 24개여야 함');
 console.assert(breakEven(790) === 874, '손익분기 계산');
 console.assert(judge({h:[1,2,3,4,5]}, 1, 0)[0] === 'buy' && judge({h:[1,2,3,4,5]}, 5, 0)[0] === 'sell');
