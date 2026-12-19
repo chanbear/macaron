@@ -34,12 +34,27 @@ dd{margin:0;text-align:right}
 .trade #sell{background:var(--down)}
 .trade button:hover{filter:brightness(1.15)}
 .trade button:active{transform:translateY(1px)}
-@media(max-width:900px){.layout{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}#chart{height:300px}}
+.wallet{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,2fr);gap:10px;padding:12px 16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 16px;display:flex;flex-direction:column;gap:2px}
+.card strong{font-size:26px;line-height:1.3}
+.money{display:flex;align-items:baseline;gap:4px;font-size:18px;font-weight:700}
+.money input{font-size:26px;font-weight:700;width:100%;min-width:0;text-align:left;background:none;border:0;border-bottom:1px dashed var(--line);border-radius:0;padding:0}
+.holdings table{width:100%;border-collapse:collapse;font-size:13px}
+.holdings th{color:var(--dim);font-weight:400;font-size:12px}
+.holdings th,.holdings td{text-align:right;padding:3px 0 3px 10px;white-space:nowrap}
+.holdings th:first-child,.holdings td:first-child{text-align:left;padding-left:0}
+.holdings{overflow-x:auto}
+@media(max-width:900px){.wallet{grid-template-columns:1fr}.layout{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}#chart{height:300px}}
 </style>
 <header>
   <div><h1>🍪 마카롱 거래소</h1><span class="dim" id="stamp">시세 불러오는 중</span></div>
-  <label>보유 잔액 <input id="bal" type="number" min="0" placeholder="원"></label>
 </header>
+<section class="wallet" aria-label="내 자산">
+  <div class="card"><span class="dim">총 자산</span><strong id="total">0원</strong><span class="dim">잔액 + 지금 다 팔면 받는 돈</span></div>
+  <div class="card"><label class="dim" for="bal">보유 잔액 (눌러서 수정)</label><div class="money"><input id="bal" inputmode="numeric" placeholder="0">원</div></div>
+  <div class="card"><span class="dim">평가 손익</span><strong id="pl">0원</strong><span class="dim">수수료 5%씩 반영</span></div>
+  <div class="card holdings"><span class="dim">내 마카롱</span><div id="holdings"></div></div>
+</section>
 <main class="layout">
   <nav id="list" aria-label="종목"></nav>
   <section aria-labelledby="name">
@@ -57,6 +72,10 @@ dd{margin:0;text-align:right}
     <div class="trade"><button id="buy">매수</button><button id="sell">매도</button></div>
     <p id="msg" role="status"></p>
     <dl id="order"></dl>
+    <details><summary class="dim">보유 내역 직접 수정</summary>
+      <label>보유 수량 <input id="hqty" type="number" min="0"></label>
+      <label>평균 매수가 <input id="havg" type="number" min="0"></label>
+    </details>
     <p class="dim">수수료는 살 때·팔 때 각 5%. 매수·매도 버튼은 이 페이지에 <b>기록만</b> 해요. 게임에서는 복사된 명령어를 직접 실행해야 해요. 기록은 이 브라우저에만 저장돼요.</p>
   </aside>
 </main>
@@ -93,7 +112,23 @@ const store = {
 const $ = id => document.getElementById(id);
 const nowOf = c => Number(store.get(STAMP + c.id)) || c.now;
 const holdOf = c => { try { return JSON.parse(store.get('hold:' + c.id)) || {qty: 0, avg: 0}; } catch { return {qty: 0, avg: 0}; } };
-const boughtOf = c => holdOf(c).avg;
+const boughtOf = c => holdOf(c).qty ? holdOf(c).avg : 0;
+const balance = () => Number($('bal').value.replace(/[^\d-]/g, '')) || 0;
+const showBal = v => { $('bal').value = v === '' ? '' : num(Number(v)); };
+const profit = (qty, avg, now) => Math.floor(qty * now * (1 - FEE)) - Math.ceil(qty * avg * (1 + FEE));
+function renderWallet() {
+  const held = COINS.map(c => ({c, ...holdOf(c)})).filter(h => h.qty > 0);
+  const value = held.reduce((t, h) => t + Math.floor(h.qty * nowOf(h.c) * (1 - FEE)), 0);
+  const gain = held.reduce((t, h) => t + (h.avg ? profit(h.qty, h.avg, nowOf(h.c)) : 0), 0);
+  const signed = v => (v > 0 ? '+' : '') + won(v), tone = v => v > 0 ? 'up' : v < 0 ? 'down' : '';
+  $('total').textContent = won(balance() + value);
+  $('pl').textContent = signed(gain);
+  $('pl').className = tone(gain);
+  $('holdings').innerHTML = held.length ? '<table><tr><th>종류</th><th>수량</th><th>평균 매수가</th><th>손익분기</th><th>현재가</th><th>손익</th></tr>' + held.map(h => {
+    const p = h.avg ? profit(h.qty, h.avg, nowOf(h.c)) : 0;
+    return `<tr><td>${h.c.icon} ${h.c.name}</td><td>${num(h.qty)}개</td><td>${h.avg ? won(h.avg) : '-'}</td><td>${h.avg ? won(breakEven(h.avg)) : '-'}</td><td>${won(nowOf(h.c))}</td><td class="${tone(p)}">${h.avg ? signed(p) : '-'}</td></tr>`;
+  }).join('') + '</table>' : '<p class="dim">보유한 마카롱이 없어요.</p>';
+}
 function trade(hold, bal, side, n, price) {
   if (!Number.isInteger(n) || n < 1) return {error: '수량을 1 이상의 정수로 입력하세요.'};
   if (side === 'buy') {
@@ -137,7 +172,7 @@ function renderChart() {
 
 function renderDetail() {
   const now = nowOf(coin), bought = boughtOf(coin), [dir, pct] = change(coin), [cls, tag, text] = judge(coin, now, bought);
-  const qty = Math.floor((Number($('bal').value) || 0) / (now * (1 + FEE)));
+  const qty = Math.floor((balance()) / (now * (1 + FEE)));
   $('name').textContent = `${coin.icon} ${coin.name}`;
   $('price').textContent = won(now);
   $('price').className = 'price ' + dir;
@@ -149,6 +184,9 @@ function renderDetail() {
   $('order').innerHTML = [['살 수 있는 개수', num(qty) + '개'], ['필요 금액(수수료 포함)', won(qty * now * (1 + FEE))], ['손익분기 판매가', won(breakEven(bought || now))], ['보유 수량', num(holdOf(coin).qty) + '개'],
     ...(bought ? [['평균 매수가', won(bought)], ['개당 손익', won(now * (1 - FEE) - bought * (1 + FEE))]] : [])]
     .map(([k, v]) => `<dt class="dim">${k}</dt><dd>${v}</dd>`).join('');
+  if (document.activeElement !== $('hqty')) $('hqty').value = holdOf(coin).qty || '';
+  if (document.activeElement !== $('havg')) $('havg').value = holdOf(coin).avg || '';
+  renderWallet();
   renderChart();
 }
 
@@ -159,13 +197,18 @@ function select(c) {
   renderDetail();
 }
 
-$('bal').value = store.get('bal');
-$('bal').addEventListener('input', () => { store.set('bal', $('bal').value); renderDetail(); });
+showBal(store.get('bal'));
+$('bal').addEventListener('input', () => { store.set('bal', balance()); renderDetail(); });
+$('bal').addEventListener('change', () => showBal(balance()));
+for (const id of ['hqty', 'havg']) $(id).addEventListener('input', () => {
+  store.set('hold:' + coin.id, JSON.stringify({qty: Math.max(0, Math.floor(Number($('hqty').value) || 0)), avg: Math.max(0, Number($('havg').value) || 0)}));
+  renderList(); renderDetail();
+});
 $('now').addEventListener('input', () => { store.set(STAMP + coin.id, $('now').value); renderList(); renderDetail(); });
 for (const side of ['buy', 'sell']) $(side).addEventListener('click', () => {
-  const n = Number($('qty').value), r = trade(holdOf(coin), Number($('bal').value) || 0, side, n, nowOf(coin));
+  const n = Number($('qty').value), r = trade(holdOf(coin), balance(), side, n, nowOf(coin));
   if (r.error) { $('msg').textContent = r.error; return; }
-  store.set('hold:' + coin.id, JSON.stringify(r.hold)); store.set('bal', r.bal); $('bal').value = r.bal;
+  store.set('hold:' + coin.id, JSON.stringify(r.hold)); store.set('bal', r.bal); showBal(r.bal);
   const cmd = side === 'buy' ? '/마카롱구매' : '/마카롱판매';
   navigator.clipboard?.writeText(cmd).catch(() => {});
   $('msg').textContent = `${n}개 ${side === 'buy' ? '매수' : '매도'} 기록. 게임에서 ${cmd} 를 실행하세요.`;
@@ -196,6 +239,7 @@ load();
 setInterval(load, 60000);
 
 // self-check
+console.assert(profit(1, 100, 100) === -10, '같은 값에 팔면 수수료만큼 손해');
 console.assert(trade({qty:0,avg:0}, 1000, 'buy', 1, 100).bal === 895 && trade({qty:1,avg:100}, 0, 'sell', 1, 100).bal === 95);
 console.assert(trade({qty:0,avg:0}, 0, 'buy', 1, 100).error && trade({qty:0,avg:0}, 0, 'sell', 1, 100).error);
 console.assert(COINS.every(c => c.h.length === 24), '시간별 값은 24개여야 함');
