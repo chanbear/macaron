@@ -32,7 +32,7 @@ dd{margin:0;text-align:right}
 @media(max-width:900px){.layout{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}#chart{height:300px}}
 </style>
 <header>
-  <div><h1>🍪 마카롱 거래소</h1><span class="dim">시세 2026-12-19 22:51 · 그래프 12-18 23시 ~ 12-19 22시 · 자동 갱신 아님</span></div>
+  <div><h1>🍪 마카롱 거래소</h1><span class="dim">시세 2026-12-19 23:02 · 그래프 12-19 0시 ~ 23시 · 자동 갱신 아님</span></div>
   <label>보유 잔액 <input id="bal" type="number" min="0" placeholder="원"></label>
 </header>
 <main class="layout">
@@ -54,13 +54,13 @@ dd{margin:0;text-align:right}
   </aside>
 </main>
 <script>
-const FEE = 0.05, M = 10000, STAMP = '2251:';
+const FEE = 0.05, M = 10000, STAMP = '2302:';
 const COINS = [
-  {id:'normal', name:'일반 마카롱', icon:'🟢', now:887, h:[580,658,558,565,524,747,661,698,599,707,726,739,677,681,658,714,812,1050,1193,1078,1064,1037,1242,825]},
-  {id:'super', name:'슈퍼 마카롱', icon:'🔵', now:52850, h:[71317,74023,74940,65493,33275,37977,33315,45942,56454,55530,39351,38685,43689,57567,71128,68879,62167,65804,58565,66674,60111,59842,64744,60076]},
-  {id:'legend', name:'전설 마카롱', icon:'🟠', now:2278700, h:[118,128,205,261,221,237,244,260,212,256,309,301,300,332,360,363,363,357,334,286,296,308,320,284].map(v=>v*M)},
-  {id:'heaven', name:'천상 마카롱', icon:'🔴', now:36580000, h:[5716,5716,6528,5803,4973,4974,4705,4854,5305,5721,6009,5503,5530,5891,5899,5137,4958,4426,4217,4060,4703,4604,4627,3980].map(v=>v*M)},
-  {id:'diamond', name:'다이아 마카롱', icon:'⚪', now:3316100000, h:[271440,251460,266210,257510,310180,317290,325290,325450,326900,331660,304430,304420,316630,308570,354610,346830,334940,324220,322250,311490,315790,321280,323180,323780].map(v=>v*M)}
+  {id:'normal', name:'일반 마카롱', icon:'🟢', now:844, h:[658,558,565,524,747,661,698,599,707,726,739,677,681,658,714,812,1050,1193,1078,1064,1037,1242,825,844]},
+  {id:'super', name:'슈퍼 마카롱', icon:'🔵', now:50044, h:[74023,74940,65493,33275,37977,33315,45942,56454,55530,39351,38685,43689,57567,71128,68879,62167,65804,58565,66674,60111,59842,64744,60076,50044]},
+  {id:'legend', name:'전설 마카롱', icon:'🟠', now:2331100, h:[128,205,261,221,237,244,260,212,256,309,301,300,332,360,363,363,357,334,286,296,308,320,284,233.11].map(v=>v*M)},
+  {id:'heaven', name:'천상 마카롱', icon:'🔴', now:35760000, h:[5716,6528,5803,4973,4974,4705,4854,5305,5721,6009,5503,5530,5891,5899,5137,4958,4426,4217,4060,4703,4604,4627,3980,3576].map(v=>v*M)},
+  {id:'diamond', name:'다이아 마카롱', icon:'⚪', now:3334200000, h:[251460,266210,257510,310180,317290,325290,325450,326900,331660,304430,304420,316630,308570,354610,346830,334940,324220,322250,311490,315790,321280,323180,323780,333420].map(v=>v*M)}
 ];
 const num = v => Math.round(v).toLocaleString('ko-KR');
 const won = v => num(v) + '원';
@@ -103,7 +103,7 @@ function renderChart() {
   const all = [...coin.h, nowOf(coin)], min = Math.min(...all), max = Math.max(...all), pad = (max - min) * .08;
   const x = i => 8 + i * (W - 80) / (all.length - 1), y = v => 10 + (max + pad - v) * (H - 36) / (max - min + 2 * pad);
   const color = `var(--${change(coin)[0]})`, pts = all.map((v, i) => `${x(i)},${y(v)}`).join(' ');
-  const label = i => i < coin.h.length ? (23 + i) % 24 + '시' : '현재';
+  const label = i => i < coin.h.length ? i % 24 + '시' : '현재';
   const grid = [0, 1, 2, 3, 4].map(k => { const v = min + (max - min) * k / 4; return `<line x1="0" x2="${W - 66}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${W - 62}" y="${y(v) + 4}" fill="var(--dim)" font-size="11">${short(v)}</text>`; }).join('');
   const times = all.map((_, i) => i % 4 === 0 ? `<text x="${x(i)}" y="${H - 6}" fill="var(--dim)" font-size="11" text-anchor="${i ? 'middle' : 'start'}">${label(i)}</text>` : '').join('');
   const band = (q, c) => `<line x1="0" x2="${W - 66}" y1="${y(quantile(coin.h, q))}" y2="${y(quantile(coin.h, q))}" stroke="var(--${c})" stroke-dasharray="6 4"/>`;
