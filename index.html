@@ -231,7 +231,7 @@ async function load() {
     const d = await (await fetch('data.json?t=' + Date.now())).json();
     COINS.forEach(c => { c.now = d.now[c.id]; c.h = d.h[c.id]; });
     STAMP = d.day + d.updated + ':'; END = d.end;
-    $('stamp').textContent = `시세 ${d.day} ${d.updated} · 약 5분마다 갱신`;
+    $('stamp').textContent = `시세 ${d.day} ${d.updated} · 약 10분마다 갱신`;
     if (document.activeElement === $('now')) { renderList(); renderDetail(); } else select(coin);
   } catch { $('stamp').textContent = '시세를 불러오지 못했어요. 저장된 값을 보여줘요.'; }
 }
