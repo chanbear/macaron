@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>마카롱 시세 판단기</title>
+<style>
+:root{color-scheme:light dark}
+body{font:15px/1.6 system-ui,sans-serif;max-width:720px;margin:auto;padding:16px}
+section{border:1px solid #8886;border-radius:10px;padding:14px;margin:14px 0}
+h2{margin:0;font-size:18px}
+input{font:inherit;width:10em;padding:2px 6px}
+label{display:inline-block;margin:6px 14px 6px 0}
+svg{width:100%;height:auto;font-size:11px;fill:currentColor}
+.sig{font-weight:700;font-size:17px}
+.buy{color:#1a9d55}.sell{color:#d9534f}.wait{color:#b8860b}
+small{opacity:.7}
+</style>
+<h1>🍪 마카롱 시세 판단기</h1>
+<p><small>2026-12-18 23시 ~ 12-19 22시 그래프(시간별)에서 읽은 값이에요. 다이아는 일부 숫자가 겹쳐 근삿값이에요. 자동 갱신은 안 되니 <b>/마카롱시세</b>로 본 현재가를 입력하세요.<br>
+기준: 24시간 가격 중 <b>하위 25% 이하면 매수</b>, <b>상위 25% 이상이면 매도</b>. 수수료가 살 때·팔 때 5%라 <b>매수가의 약 1.105배</b>를 넘어야 이득이에요. 과거 값일 뿐 앞으로를 맞히지는 못해요.</small></p>
+<label>내 잔액 <input id="bal" type="number" min="0" value="0"></label>
+<main id="list"></main>
+<script>
+const FEE = 0.05;
+const M = 10000;
+const COINS = [
+  {id:'normal', name:'🟢 일반', now:828, h:[580,658,558,565,524,747,661,698,599,707,726,739,677,681,658,714,812,1050,1193,1078,1064,1037,1242,825]},
+  {id:'super', name:'🔵 슈퍼', now:54127, h:[71317,74023,74940,65493,33275,37977,33315,45942,56454,55530,39351,38685,43689,57567,71128,68879,62167,65804,58565,66674,60111,59842,64744,60076]},
+  {id:'legend', name:'🟠 전설', now:2158600, h:[118,128,205,261,221,237,244,260,212,256,309,301,300,332,360,363,363,357,334,286,296,308,320,284].map(v=>v*M)},
+  {id:'heaven', name:'🔴 천상', now:37200000, h:[5716,5716,6528,5803,4973,4974,4705,4854,5305,5721,6009,5503,5530,5891,5899,5137,4958,4426,4217,4060,4703,4604,4627,3980].map(v=>v*M)},
+  {id:'diamond', name:'⚪ 다이아', now:3312000000, h:[271440,251460,266210,257510,310180,317290,325290,325450,326900,331660,304430,304420,316630,308510,354610,346830,334940,324220,322250,311490,315790,321280,323180,323780].map(v=>v*M)}
+];
+const won = v => Math.round(v).toLocaleString('ko-KR') + '원';
+const quantile = (a, q) => [...a].sort((x, y) => x - y)[Math.round((a.length - 1) * q)];
+const breakEven = buy => Math.ceil(buy * (1 + FEE) / (1 - FEE));
+function judge(coin, now, bought) {
+  const low = quantile(coin.h, .25), high = quantile(coin.h, .75);
+  if (bought > 0) {
+    if (now < breakEven(bought)) return ['wait', `보유: 아직 손해 (${won(breakEven(bought))} 이상에서 팔기)`];
+    return now >= high ? ['sell', '팔기: 이득이고 가격도 높은 구간'] : ['wait', '이득 구간: 지금 팔아도 되고, 더 기다려도 돼요'];
+  }
+  if (now <= low) return ['buy', '사기 좋은 구간'];
+  if (now >= high) return ['sell', '비싼 구간: 사지 마세요 (있으면 팔기)'];
+  return ['wait', '기다리기'];
+}
+
+const store = {
+  get: k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }
+};
+
+function chart(h, now) {
+  const all = [...h, now], min = Math.min(...all), max = Math.max(...all);
+  const x = i => 10 + i * 680 / (all.length - 1), y = v => 130 - (v - min) * 110 / (max - min || 1);
+  const line = (v, color) => `<line x1="10" x2="690" y1="${y(v)}" y2="${y(v)}" stroke="${color}" stroke-dasharray="4"/>`;
+  return `<svg viewBox="0 0 700 150" role="img" aria-label="24시간 시세 그래프">
+    ${line(quantile(h, .25), '#1a9d55')}${line(quantile(h, .75), '#d9534f')}
+    <polyline fill="none" stroke="currentColor" stroke-width="2" points="${all.map((v, i) => `${x(i)},${y(v)}`).join(' ')}"/>
+    ${all.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="4"><title>${i < h.length ? (23 + i) % 24 + '시' : '현재'} ${won(v)}</title></circle>`).join('')}
+    <text x="10" y="147">23시</text><text x="660" y="147">현재</text></svg>`;
+}
+
+const bal = document.getElementById('bal');
+bal.value = store.get('bal') || bal.value;
+const views = COINS.map(coin => {
+  const el = document.createElement('section');
+  el.innerHTML = `<h2>${coin.name} 마카롱</h2><div class="sig" aria-live="polite"></div>
+    <label>현재가 <input class="now" type="number" min="1" value="${store.get(coin.id + 'now') || coin.now}"></label>
+    <label>내 매수가(없으면 비움) <input class="bought" type="number" min="0" value="${store.get(coin.id + 'bought')}"></label>
+    <div class="info"></div><div class="graph"></div>`;
+  document.getElementById('list').append(el);
+  const q = s => el.querySelector(s);
+  const render = () => {
+    const now = Number(q('.now').value) || coin.now, bought = Number(q('.bought').value);
+    const [cls, text] = judge(coin, now, bought);
+    q('.sig').className = 'sig ' + cls;
+    q('.sig').textContent = text;
+    q('.info').textContent = `매수선 ${won(quantile(coin.h, .25))} 이하 · 매도선 ${won(quantile(coin.h, .75))} 이상 · 24시간 ${won(Math.min(...coin.h))}~${won(Math.max(...coin.h))} · 지금 사면 ${won(breakEven(now))}부터 이득 · 살 수 있는 개수 ${Math.floor(Number(bal.value) / (now * (1 + FEE))).toLocaleString()}개`;
+    q('.graph').innerHTML = chart(coin.h, now);
+  };
+  el.addEventListener('input', () => {
+    store.set(coin.id + 'now', q('.now').value);
+    store.set(coin.id + 'bought', q('.bought').value);
+    render();
+  });
+  render();
+  return render;
+});
+bal.addEventListener('input', () => { store.set('bal', bal.value); views.forEach(r => r()); });
+
+// self-check
+console.assert(COINS.every(c => c.h.length === 24), '시간별 값은 24개여야 함');
+console.assert(breakEven(790) === 874,'손익분기 계산');
+console.assert(judge({h:[1,2,3,4,5]}, 1, 0)[0] === 'buy' && judge({h:[1,2,3,4,5]}, 5, 0)[0] === 'sell');
+</script>
+</html>
