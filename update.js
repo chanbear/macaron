@@ -14,5 +14,5 @@ function apply(data, prices, date) {
 }
 const next = apply(JSON.parse(fs.readFileSync('data.json')), process.argv.slice(2).map(Number), new Date());
 fs.writeFileSync('data.json', JSON.stringify(next));
-execSync('git add data.json && git -c user.name=chanbear -c user.email=96415808+chanbear@users.noreply.github.com commit -qm "chore: update prices" && git push -q', { stdio: 'inherit' });
+execSync('git add data.json && git -c user.name=chanbear -c user.email=96415808+chanbear@users.noreply.github.com commit -qm "chore: update prices" ' + (process.env.NO_PUSH ? '' : ' && git push -q'), { stdio: 'inherit' }); // 봇은 1분마다 모아서 push
 console.log('ok', next.updated, next.end);
