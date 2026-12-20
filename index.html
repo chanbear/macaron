@@ -92,7 +92,11 @@ dd{margin:0;text-align:right;font-weight:700}
 @media(prefers-reduced-motion:reduce){#predict,#predict::after,.chips .on,.result,#chart .scan,#chart .halo{animation:none}.row{transition:none}}
 @media(max-width:1000px){.wallet{grid-template-columns:repeat(2,minmax(0,1fr))}.layout{grid-template-columns:minmax(0,1fr);grid-template-areas:"list" "chart" "side"}.side{position:static}#list{display:flex;overflow-x:auto;padding:4px 0}.row{flex:0 0 150px}}
 @media(max-width:600px){body{padding:0 10px 24px}.wallet{grid-template-columns:minmax(0,1fr)}.stats{grid-template-columns:repeat(2,1fr)}.layout>section,.side{padding:14px}#chart{height:320px}.price{font-size:34px}}
-</style>
+.range-tabs{display:flex;gap:6px;justify-content:flex-end;margin-bottom:8px}.range-tabs button{border:1px solid var(--line);background:none;color:var(--dim);border-radius:99px;padding:4px 14px;font:700 12px inherit;font-family:inherit;cursor:pointer}.range-tabs button[aria-pressed=true]{background:var(--text);color:var(--bg)}
+@media(max-width:600px){body{padding-bottom:90px}.side{position:static}.trade{position:fixed;left:0;right:0;bottom:0;z-index:9;padding:12px;background:var(--panel);border-top:1px solid var(--line)}}:root{--bg:#0b0e14;--panel:#111722;--line:#222b3a;--up:#f23645;--down:#2962ff}body{max-width:none;padding:0 6px 6px;font-family:Consolas,"Malgun Gothic",monospace}header{padding:8px 4px}h1{font-size:18px}
+.card,.layout>section,.side,.row,#chart,.stats>div,.trade button,#predict,dl,input{border-radius:2px!important;box-shadow:none}.wallet,.layout{gap:4px;margin-bottom:4px}.card{padding:8px 12px}.card:first-child{background:var(--panel)}.card strong,.money input{font-size:20px}
+.layout{grid-template-columns:200px minmax(0,1fr) 270px;grid-template-areas:"list chart side"}#list{display:flex;flex-direction:column;gap:2px}.row,.row:nth-child(n){background:var(--panel);padding:8px 10px;border-width:0 0 0 3px;transform:none!important}.row>:nth-child(2){font-size:16px}.layout>section,.side{padding:10px}.price{font-size:28px}#chart{height:520px;background:#0b0e14}
+@media(max-width:1000px){.layout{grid-template-columns:1fr;grid-template-areas:"list" "chart" "side"}#list{flex-direction:row}}</style>
 <header>
   <div><h1>🍪 마카롱 거래소</h1><span class="dim" id="stamp">시세 불러오는 중</span></div>
 </header>
@@ -109,6 +113,7 @@ dd{margin:0;text-align:right;font-weight:700}
     <span class="price" id="price"></span> <span id="change"></span>
     <div class="stats" id="stats"></div>
     <div class="dim" id="tip" aria-live="off"></div>
+    <div class="range-tabs"><button type="button" data-n="6" aria-pressed="false">6시간</button><button type="button" data-n="12" aria-pressed="false">12시간</button><button type="button" data-n="24" aria-pressed="true">24시간</button></div>
     <svg id="chart" role="img" aria-label="24시간 시세 그래프"></svg>
     <button id="predict" type="button">🔮 예측하기</button>
     <div id="forecast" role="status"></div>
@@ -231,7 +236,7 @@ let busy = null; // 분석 중인 종목. 그동안은 차트를 다시 그리�
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function predict() {
   const c = coin, btn = $('predict'), svg = $('chart');
-  renderChart();
+  setRange(24);
   busy = c;
   btn.disabled = true;
   $('forecast').innerHTML = '';
@@ -318,11 +323,16 @@ async function predict() {
   requestAnimationFrame(tick);
 }
 
-let geo;
+let geo, RANGE = 24;
+function setRange(n) {
+  RANGE = n;
+  for (const b of document.querySelector('.range-tabs').children) b.setAttribute('aria-pressed', Number(b.dataset.n) === n);
+  renderChart();
+}
 function renderChart() {
   if (busy === coin) return;
   const svg = $('chart'), W = svg.clientWidth || 700, H = svg.clientHeight || 420;
-  const all = [...coin.h, nowOf(coin)], min = Math.min(...all), max = Math.max(...all), pad = (max - min) * .08;
+  const all = [...coin.h.slice(-RANGE), nowOf(coin)], min = Math.min(...all), max = Math.max(...all), pad = (max - min) * .08;
   const x = i => 16 + i * (W - 96) / (all.length - 1), y = v => 38 + (max + pad - v) * (H - 64) / (max - min + 2 * pad);
   const color = `var(--${change(coin)[0]})`;
   // 시간마다 값이 하나라 시가 = 직전 값, 종가 = 이번 값 (꼬리 없음)
@@ -331,7 +341,7 @@ function renderChart() {
   const ma = (n, c) => `<polyline points="${all.slice(n - 1).map((_, i) => `${x(i + n - 1)},${y(mean(all.slice(i, i + n)))}`).join(' ')}" fill="none" stroke="${c}" stroke-width="1.4" stroke-linejoin="round"/>`;
   const vgrid = all.map((_, i) => i % 4 === 0 ? `<line x1="${x(i)}" x2="${x(i)}" y1="28" y2="${H - 26}" stroke="#ffffff0d"/>` : '').join('');
   const legend = `<text x="12" y="19" font-size="11" font-weight="700"><tspan fill="#fbbf24">MA5 ${short(mean(all.slice(-5)))}</tspan><tspan dx="12" fill="#c084fc">MA10 ${short(mean(all.slice(-10)))}</tspan></text>`;
-  const label = i => i < coin.h.length ? (END + 1 + i) % 24 + '시' : '현재';
+  const label = i => i < all.length - 1 ? (END + 25 - all.length + 1 + i) % 24 + '시' : '현재';
   const grid = [0, 1, 2, 3, 4].map(k => { const v = min + (max - min) * k / 4; return `<line x1="0" x2="${W - 66}" y1="${y(v)}" y2="${y(v)}" stroke="#ffffff12" stroke-dasharray="2 5"/><text x="${W - 62}" y="${y(v) + 4}" fill="var(--dim)" font-size="11">${short(v)}</text>`; }).join('');
   const times = all.map((_, i) => i % 4 === 0 ? `<text x="${x(i)}" y="${H - 6}" fill="var(--dim)" font-size="11" text-anchor="${i ? 'middle' : 'start'}">${label(i)}</text>` : '').join('');
   const band = (q, c) => `<line x1="0" x2="${W - 66}" y1="${y(quantile(coin.h, q))}" y2="${y(quantile(coin.h, q))}" stroke="var(--${c})" stroke-dasharray="6 4"/>`;
@@ -401,6 +411,7 @@ for (const side of ['buy', 'sell']) $(side).addEventListener('click', () => {
   renderList(); renderDetail();
 });
 $('predict').addEventListener('click', predict);
+document.querySelector('.range-tabs').addEventListener('click', e => { const n = Number(e.target.dataset.n); if (n && !busy) setRange(n); });
 $('list').addEventListener('click', e => { const row = e.target.closest('.row'); if (row) select(COINS.find(c => c.id === row.dataset.id)); });
 $('chart').addEventListener('pointermove', e => {
   const box = $('chart').getBoundingClientRect(), {all, x, y, label} = geo;
