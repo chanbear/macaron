@@ -24,7 +24,9 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--down);outline-o
 .buy{color:var(--buy)}.sell{color:var(--sell)}.wait{color:var(--dim)}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0}
 .stats b{display:block}
-#chart{width:100%;height:420px;touch-action:none;display:block}
+#chart{width:100%;height:420px;touch-action:none;display:block;border-radius:16px;border:1px solid #2b3345;background:radial-gradient(120% 90% at 80% 0%,#8b5cf624,transparent 60%),radial-gradient(90% 80% at 0% 100%,#2563eb1f,transparent 60%),#10141c;box-shadow:inset 0 1px #ffffff0f,0 18px 40px -24px #000}
+#chart .halo{transform-box:fill-box;transform-origin:center;animation:halo 1.8s ease-out infinite}
+@keyframes halo{from{transform:scale(1);opacity:.7}to{transform:scale(4);opacity:0}}
 #tip{height:22px}
 #predict{--p:0;position:relative;isolation:isolate;overflow:hidden;width:100%;margin-top:12px;padding:15px;border:0;border-radius:14px;background:linear-gradient(100deg,#6d28d9,#a21caf 35%,#2563eb 70%,#6d28d9);background-size:250% 100%;color:#fff;font:800 16px inherit;font-family:inherit;letter-spacing:.04em;cursor:pointer;box-shadow:0 6px 24px -6px #8b5cf6aa,inset 0 1px #ffffff40;animation:flow 6s linear infinite;transition:transform .2s,box-shadow .2s}
 #predict::before{content:'';position:absolute;inset:0;z-index:-1;background:#ffffff33;transform:scaleX(var(--p));transform-origin:left;transition:transform .8s ease}
@@ -59,7 +61,7 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--down);outline-o
 @keyframes pulse{50%{opacity:.55}}
 @keyframes scan{to{transform:translateX(var(--w))}}
 @keyframes rise{from{opacity:0;transform:translateY(16px) scale(.97)}}
-@media(prefers-reduced-motion:reduce){#predict,#predict::after,.chips .on,.result,#chart .scan{animation:none}}
+@media(prefers-reduced-motion:reduce){#predict,#predict::after,.chips .on,.result,#chart .scan,#chart .halo{animation:none}}
 .side label{display:flex;justify-content:space-between;align-items:center;margin:8px 0;gap:8px}
 dl{display:grid;grid-template-columns:1fr auto;gap:6px 8px;margin:12px 0}
 dd{margin:0;text-align:right}
@@ -225,15 +227,24 @@ async function predict() {
   const {all, x, y, W} = geo, f = forecast(all), bt = backtest(all), last = all.length - 1;
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const layer = svg.appendChild(document.createElementNS(svg.namespaceURI, 'g'));
-  const add = (x1, v1, x2, v2, color, text) => {
-    const line = layer.appendChild(document.createElementNS(svg.namespaceURI, 'line'));
-    for (const [k, v] of Object.entries({x1, y1: y(v1), x2, y2: y(v2), stroke: color, 'stroke-width': 2, pathLength: 1, 'stroke-dasharray': 1})) line.setAttribute(k, v);
+  const make = (tag, attrs) => {
+    const el = layer.appendChild(document.createElementNS(svg.namespaceURI, tag));
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    return el;
+  };
+  const fade = el => { if (!still) el.animate([{opacity: 0}, {opacity: 1}], {duration: 600, delay: 200, fill: 'backwards'}); };
+  const add = (x1, v1, x2, v2, color) => {
+    const line = make('line', {x1, y1: y(v1), x2, y2: y(v2), stroke: color, 'stroke-width': 2.5, 'stroke-linecap': 'round', pathLength: 1, 'stroke-dasharray': 1});
     line.style.color = color;
     if (!still) line.animate([{strokeDashoffset: 1}, {strokeDashoffset: 0}], {duration: 700, easing: 'ease-out'});
-    if (!text) return;
-    const t = layer.appendChild(document.createElementNS(svg.namespaceURI, 'text'));
-    for (const [k, v] of Object.entries({x: Math.min(x1, x2) + 4, y: y(v1) - 5, fill: color, 'font-size': 11})) t.setAttribute(k, v);
+  };
+  const dot = (px, v, color) => fade(make('circle', {cx: px, cy: y(v), r: 4.5, fill: color, stroke: '#fff', 'stroke-width': 1.5}));
+  const tag = (px, v, color, text) => {
+    const box = make('rect', {rx: 10, height: 20, fill: '#10141c', stroke: color, 'stroke-width': 1.5});
+    const t = make('text', {x: px + 9, y: y(v) + 4, fill: color, 'font-size': 11, 'font-weight': 700});
     t.textContent = text;
+    for (const [k, val] of Object.entries({x: px, y: y(v) - 10, width: t.getComputedTextLength() + 18})) box.setAttribute(k, val);
+    fade(box); fade(t);
   };
   const path = (values, from, color) => values.slice(1).forEach((v, i) => add(x(from + i), values[i], x(from + i + 1), v, color));
   const scan = layer.appendChild(document.createElementNS(svg.namespaceURI, 'rect'));
@@ -241,11 +252,20 @@ async function predict() {
   scan.style.cssText = `--w:${W - 80}px;filter:drop-shadow(0 0 8px #a78bfa)`;
   const lows = Math.min(...all), highs = Math.max(...all), whole = fit(all), recent = fit(all.slice(-6));
   const steps = [
-    ['지지선과 저항선을 긋는 중', () => { add(0, lows, W - 66, lows, '#22c55e', '지지 ' + short(lows)); add(0, highs, W - 66, highs, '#f6465d', '저항 ' + short(highs)); }],
-    ['이동평균(4시간)을 계산하는 중', () => path(all.slice(3).map((_, i) => mean(all.slice(i, i + 4))), 3, '#22d3ee')],
-    ['24시간 추세선을 긋는 중', () => add(x(0), whole.start, x(last), whole.end, '#e6e9ee', '전체 추세')],
-    ['최근 6시간 흐름을 보는 중', () => add(x(last - 5), recent.start, x(last), recent.end, '#f59e0b', '최근')],
-    ['1시간 뒤를 추정하는 중', () => { for (const v of [f.low, f.next, f.high]) add(x(last), f.now, W - 8, v, '#a78bfa'); }]
+    ['지지선과 저항선을 긋는 중', () => {
+      for (const [v, color, word] of [[lows, '#22c55e', '지지'], [highs, '#f6465d', '저항']]) {
+        fade(make('rect', {x: 0, y: y(v) - 7, width: W - 66, height: 14, fill: color, opacity: .16}));
+        add(0, v, W - 66, v, color); tag(W * .12, v, color, word + ' ' + short(v));
+      }
+    }],
+    ['이동평균(4시간)을 계산하는 중', () => { path(all.slice(3).map((_, i) => mean(all.slice(i, i + 4))), 3, '#22d3ee'); tag(x(3), mean(all.slice(0, 4)), '#22d3ee', '이동평균'); }],
+    ['24시간 추세선을 긋는 중', () => { add(x(0), whole.start, x(last), whole.end, '#e6e9ee'); dot(x(0), whole.start, '#e6e9ee'); dot(x(last), whole.end, '#e6e9ee'); tag(x(last / 2), (whole.start + whole.end) / 2, '#e6e9ee', '전체 추세'); }],
+    ['최근 6시간 흐름을 보는 중', () => { add(x(last - 5), recent.start, x(last), recent.end, '#f59e0b'); dot(x(last - 5), recent.start, '#f59e0b'); tag(x(last - 5) - 34, recent.start, '#f59e0b', '최근'); }],
+    ['1시간 뒤를 추정하는 중', () => {
+      fade(make('polygon', {points: `${x(last)},${y(f.now)} ${W - 8},${y(f.high)} ${W - 8},${y(f.low)}`, fill: '#a78bfa', opacity: .3}));
+      for (const v of [f.low, f.high]) add(x(last), f.now, W - 8, v, '#a78bfa');
+      add(x(last), f.now, W - 8, f.next, '#fff'); dot(W - 8, f.next, '#a78bfa'); tag(W - 120, f.next, '#c4b5fd', '예상 ' + short(f.next));
+    }]
   ];
   const names = ['지지·저항', '이동평균', '전체 추세', '최근 흐름', '1시간 뒤'];
   for (const [step, [label, draw]] of steps.entries()) {
@@ -292,17 +312,20 @@ function renderChart() {
   if (busy === coin) return;
   const svg = $('chart'), W = svg.clientWidth || 700, H = svg.clientHeight || 420;
   const all = [...coin.h, nowOf(coin)], min = Math.min(...all), max = Math.max(...all), pad = (max - min) * .08;
-  const x = i => 8 + i * (W - 80) / (all.length - 1), y = v => 10 + (max + pad - v) * (H - 36) / (max - min + 2 * pad);
+  const x = i => 8 + i * (W - 80) / (all.length - 1), y = v => 24 + (max + pad - v) * (H - 50) / (max - min + 2 * pad);
   const color = `var(--${change(coin)[0]})`, pts = all.map((v, i) => `${x(i)},${y(v)}`).join(' ');
   const label = i => i < coin.h.length ? (END + 1 + i) % 24 + '시' : '현재';
-  const grid = [0, 1, 2, 3, 4].map(k => { const v = min + (max - min) * k / 4; return `<line x1="0" x2="${W - 66}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${W - 62}" y="${y(v) + 4}" fill="var(--dim)" font-size="11">${short(v)}</text>`; }).join('');
+  const grid = [0, 1, 2, 3, 4].map(k => { const v = min + (max - min) * k / 4; return `<line x1="0" x2="${W - 66}" y1="${y(v)}" y2="${y(v)}" stroke="#ffffff12" stroke-dasharray="2 5"/><text x="${W - 62}" y="${y(v) + 4}" fill="var(--dim)" font-size="11">${short(v)}</text>`; }).join('');
   const times = all.map((_, i) => i % 4 === 0 ? `<text x="${x(i)}" y="${H - 6}" fill="var(--dim)" font-size="11" text-anchor="${i ? 'middle' : 'start'}">${label(i)}</text>` : '').join('');
   const band = (q, c) => `<line x1="0" x2="${W - 66}" y1="${y(quantile(coin.h, q))}" y2="${y(quantile(coin.h, q))}" stroke="var(--${c})" stroke-dasharray="6 4"/>`;
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
   svg.innerHTML = `<defs><linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:${color};stop-opacity:.35"/><stop offset="1" style="stop-color:${color};stop-opacity:0"/></linearGradient></defs>
     ${grid}${times}<polygon points="${x(0)},${H - 26} ${pts} ${x(all.length - 1)},${H - 26}" fill="url(#fill)"/>
-    ${band(.25, 'buy')}${band(.75, 'sell')}<polyline points="${pts}" fill="none" style="stroke:${color}" stroke-width="2" stroke-linejoin="round"/>
-    <circle cx="${x(all.length - 1)}" cy="${y(all.at(-1))}" r="4" style="fill:${color}"/>
+    ${band(.25, 'buy')}${band(.75, 'sell')}<polyline points="${pts}" fill="none" style="stroke:${color};filter:drop-shadow(0 0 7px ${color})" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+    ${[[max, '최고', -11], [min, '최저', 19]].map(([v, word, dy]) => { const i = all.indexOf(v), px = x(i); return `<circle cx="${px}" cy="${y(v)}" r="4" fill="#10141c" stroke="#fff" stroke-width="2"/><text x="${px}" y="${y(v) + dy}" fill="var(--text)" font-size="11" font-weight="700" text-anchor="${px < 50 ? 'start' : px > W - 120 ? 'end' : 'middle'}">${word} ${short(v)}</text>`; }).join('')}
+    <circle class="halo" cx="${x(all.length - 1)}" cy="${y(all.at(-1))}" r="5" style="fill:${color}"/>
+    <circle cx="${x(all.length - 1)}" cy="${y(all.at(-1))}" r="5" stroke="#fff" stroke-width="2" style="fill:${color}"/>
+    <rect x="${W - 66}" y="${y(all.at(-1)) - 11}" width="62" height="22" rx="11" style="fill:${color}"/><text x="${W - 35}" y="${y(all.at(-1)) + 4}" fill="#fff" font-size="11" font-weight="800" text-anchor="middle">${short(all.at(-1))}</text>
     <line id="cross" y1="0" y2="${H - 26}" stroke="var(--dim)" visibility="hidden"/><circle id="dot" r="5" fill="var(--text)" visibility="hidden"/>`;
   geo = {all, x, y, label, W};
 }
