@@ -8,6 +8,7 @@ function apply(data, prices, date) {
   return {
     updated: date.toTimeString().slice(0, 5), day: date.getMonth() + 1 + '-' + date.getDate(), end: hour,
     now: Object.fromEntries(IDS.map((id, i) => [id, prices[i]])),
+    t: [...(data.t ?? []), [Math.floor(date / 1000), ...prices]].slice(-1000), // 확대 차트용 [초, 가격 5개]
     h: Object.fromEntries(IDS.map((id, i) => [id, isNewHour ? [...data.h[id].slice(1), prices[i]] : data.h[id]]))
   };
 }

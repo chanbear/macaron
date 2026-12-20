@@ -45,7 +45,7 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline
 .stats>div{background:#221e2d;border-radius:14px;padding:10px 14px}
 .stats b{display:block;font-size:16px}
 #tip{height:22px}
-#chart{width:100%;height:440px;touch-action:none;display:block;border-radius:18px;border:1px solid var(--line);background:radial-gradient(120% 90% at 80% 0%,#f05fa61a,transparent 60%),#100e17}
+#chart{cursor:crosshair;user-select:none;width:100%;height:440px;touch-action:none;display:block;border-radius:18px;border:1px solid var(--line);background:radial-gradient(120% 90% at 80% 0%,#f05fa61a,transparent 60%),#100e17}
 #chart .halo{transform-box:fill-box;transform-origin:center;animation:halo 1.8s ease-out infinite}
 #chart g line{filter:drop-shadow(0 0 3px currentColor)}
 #chart .scan{animation:scan 1.8s ease-in-out infinite alternate}
@@ -325,12 +325,62 @@ async function predict() {
 
 let geo, RANGE = 24;
 function setRange(n) {
+  zoom = null;
   RANGE = n;
   for (const b of document.querySelector('.range-tabs').children) b.setAttribute('aria-pressed', Number(b.dataset.n) === n);
   renderChart();
 }
+// 휠로 확대하면 조회 기록을 초·분 단위로 보여줌. zoom: null 이면 시간별 캔들
+let TICKS = [], zoom = null;
+const clock = (t, sec) => new Date(t * 1000).toLocaleTimeString('ko-KR', {hour12: false, hour: '2-digit', minute: '2-digit', second: sec ? '2-digit' : undefined});
+function renderTicks() {
+  const svg = $('chart'), W = svg.clientWidth || 700, H = svg.clientHeight || 420, col = COINS.indexOf(coin) + 1;
+  const end = zoom.end ?? TICKS.at(-1)[0], start = end - zoom.span;
+  const first = Math.max(0, TICKS.findIndex(p => p[0] >= start) - 1), pts = TICKS.slice(first).filter(p => p[0] <= end).map(p => [p[0], p[col]]);
+  const seen = pts.filter(p => p[0] >= start), vals = (seen.length ? seen : pts.slice(-1)).map(p => p[1]);
+  const min = Math.min(...vals), max = Math.max(...vals), pad = (max - min) * .1 || max * .01;
+  const x = t => 12 + (t - start) * (W - 90) / zoom.span, y = v => 30 + (max + pad - v) * (H - 58) / (max - min + 2 * pad);
+  const grid = [0, 1, 2, 3, 4].map(k => { const v = min + (max - min) * k / 4; return `<line x1="0" x2="${W - 70}" y1="${y(v)}" y2="${y(v)}" stroke="#ffffff12" stroke-dasharray="2 5"/><text x="${W - 64}" y="${y(v) + 4}" fill="var(--dim)" font-size="11">${short(v)}</text>`; }).join('');
+  const times = [0, 1, 2, 3, 4].map(k => { const t = start + zoom.span * k / 4; return `<line x1="${x(t)}" x2="${x(t)}" y1="28" y2="${H - 24}" stroke="#ffffff0d"/><text x="${x(t)}" y="${H - 6}" fill="var(--dim)" font-size="11" text-anchor="${k === 0 ? 'start' : k === 4 ? 'end' : 'middle'}">${clock(t, zoom.span <= 600)}</text>`; }).join('');
+  // 다음 조회 전까지는 같은 값이라 계단 모양
+  const path = pts.map(([t, v], i) => (i ? `H${x(t)}V${y(v)}` : `M${x(t)},${y(v)}`)).join('') + (pts.length ? `H${x(end)}` : '');
+  const span = zoom.span >= 3600 ? (zoom.span / 3600).toFixed(1) + '시간' : zoom.span >= 60 ? Math.round(zoom.span / 60) + '분' : Math.round(zoom.span) + '초';
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = `${grid}${times}<text x="12" y="19" font-size="11" font-weight="700" fill="var(--dim)">확대 ${span} · 더블클릭하면 24시간</text>
+    <svg x="0" y="0" width="${W - 70}" height="${H}" viewBox="0 0 ${W - 70} ${H}"><path d="${path}" fill="none" stroke="#ffb020" stroke-width="2"/>
+    ${seen.map(([t, v]) => `<circle cx="${x(t)}" cy="${y(v)}" r="3.5" fill="#ffb020"/>`).join('')}</svg>`;
+  geo = {ticks: seen, x, W};
+}
+$('chart').addEventListener('wheel', e => {
+  if (busy || TICKS.length < 2) return;
+  const out = e.deltaY > 0;
+  if (!zoom && out) return; // 확대 전에는 페이지 스크롤을 막지 않음
+  e.preventDefault();
+  const last = TICKS.at(-1)[0], box = $('chart').getBoundingClientRect();
+  const span = zoom?.span ?? 86400, end = zoom?.end ?? last;
+  const at = Math.max(0, Math.min(1, (e.clientX - box.left - 12) / (box.width - 90)));
+  const next = Math.max(30, span * (out ? 1.35 : .74));
+  if (next >= 86400) zoom = null;
+  else {
+    const to = end - (span - next) * (1 - at);
+    zoom = {span: next, end: to >= last - 1 ? null : to}; // null 이면 최신 값을 따라감
+  }
+  renderChart();
+}, {passive: false});
+let drag = null;
+$('chart').addEventListener('pointerdown', e => { if (zoom) { drag = {x: e.clientX, end: zoom.end ?? TICKS.at(-1)[0]}; $('chart').setPointerCapture(e.pointerId); } });
+for (const type of ['pointerup', 'pointercancel']) $('chart').addEventListener(type, () => { drag = null; });
+$('chart').addEventListener('pointermove', e => {
+  if (!drag || !zoom) return;
+  const last = TICKS.at(-1)[0], to = drag.end - (e.clientX - drag.x) * zoom.span / ($('chart').clientWidth - 90);
+  zoom.end = to >= last ? null : Math.max(TICKS[0][0] + zoom.span * .2, to);
+  renderChart();
+});
+$('chart').addEventListener('dblclick', () => { zoom = null; renderChart(); });
+
 function renderChart() {
   if (busy === coin) return;
+  if (zoom) return renderTicks();
   const svg = $('chart'), W = svg.clientWidth || 700, H = svg.clientHeight || 420;
   const all = [...coin.h.slice(-RANGE), nowOf(coin)], min = Math.min(...all), max = Math.max(...all), pad = (max - min) * .08;
   const x = i => 16 + i * (W - 96) / (all.length - 1), y = v => 38 + (max + pad - v) * (H - 64) / (max - min + 2 * pad);
@@ -414,7 +464,13 @@ $('predict').addEventListener('click', predict);
 document.querySelector('.range-tabs').addEventListener('click', e => { const n = Number(e.target.dataset.n); if (n && !busy) setRange(n); });
 $('list').addEventListener('click', e => { const row = e.target.closest('.row'); if (row) select(COINS.find(c => c.id === row.dataset.id)); });
 $('chart').addEventListener('pointermove', e => {
-  const box = $('chart').getBoundingClientRect(), {all, x, y, label} = geo;
+  const box = $('chart').getBoundingClientRect(), {all, x, y, label, ticks} = geo;
+  if (ticks) {
+    if (!ticks.length) return;
+    const px = e.clientX - box.left, p = ticks.reduce((a, b) => Math.abs(x(b[0]) - px) < Math.abs(x(a[0]) - px) ? b : a);
+    $('tip').textContent = `${clock(p[0], true)} · ${won(p[1])}`;
+    return;
+  }
   const i = Math.max(0, Math.min(all.length - 1, Math.round((e.clientX - box.left - x(0)) / (x(1) - x(0)))));
   const cross = $('cross');
   if (!cross) return;
@@ -431,13 +487,14 @@ async function load() {
   try {
     const d = await (await fetch('data.json?t=' + Date.now())).json();
     COINS.forEach(c => { c.now = d.now[c.id]; c.h = d.h[c.id]; });
-    STAMP = d.day + d.updated + ':'; END = d.end;
-    $('stamp').textContent = `시세 ${d.day} ${d.updated} · 약 10분마다 갱신`;
+    STAMP = d.day + d.updated + ':'; END = d.end; TICKS = d.t ?? [];
+    $('stamp').textContent = `시세 ${d.day} ${d.updated} · 자동 갱신 · 차트에서 휠로 확대`;
     if (document.activeElement === $('now')) { renderList(); renderDetail(); } else select(coin);
   } catch { $('stamp').textContent = '시세를 불러오지 못했어요. 저장된 값을 보여줘요.'; }
 }
 load();
-setInterval(load, 60000);
+setInterval(load, 10000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
 
 // self-check
 console.assert(profit(1, 100, 100) === -10, '같은 값에 팔면 수수료만큼 손해');
