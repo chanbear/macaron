@@ -106,6 +106,7 @@ dd{margin:0;text-align:right;font-weight:700}
   <div class="card"><span class="dim">평가 손익</span><strong id="pl">0원</strong><span class="dim">수수료 5%씩 반영</span></div>
   <div class="card holdings"><span class="dim">내 마카롱</span><div id="holdings"></div></div>
 </section>
+<section class="card holdings" aria-label="거래 내역"><span class="dim">거래 내역 (최근 50건)</span><div id="history"></div></section>
 <main class="layout">
   <nav id="list" aria-label="종목"></nav>
   <section aria-labelledby="name">
@@ -182,6 +183,18 @@ function renderWallet() {
     const p = h.avg ? profit(h.qty, h.avg, nowOf(h.c)) : 0;
     return `<tr><td>${h.c.icon} ${h.c.name}</td><td>${num(h.qty)}개</td><td>${h.avg ? won(h.avg) : '-'}</td><td>${h.avg ? won(breakEven(h.avg)) : '-'}</td><td>${won(nowOf(h.c))}</td><td class="${tone(p)}">${h.avg ? signed(p) : '-'}</td></tr>`;
   }).join('') + '</table>' : '<p class="dim">보유한 마카롱이 없어요.</p>';
+  renderHistory();
+}
+const logOf = () => { try { return JSON.parse(store.get('log')) || []; } catch { return []; } };
+const addLog = e => store.set('log', JSON.stringify([...logOf(), e].slice(-200)));
+function renderHistory() {
+  const rows = logOf().slice(-50).reverse().map(e => {
+    const c = COINS.find(x => x.id === e.id), buy = e.side === 'buy';
+    const d = new Date(e.t).toLocaleString('ko-KR', {month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+    const pl = e.pl == null ? '-' : `<span class="${e.pl > 0 ? 'up' : e.pl < 0 ? 'down' : ''}">${(e.pl > 0 ? '+' : '') + won(e.pl)}</span>`;
+    return `<tr><td>${d}</td><td>${c.icon} ${c.name}</td><td class="${buy ? 'up' : 'down'}">${buy ? '매수' : '매도'}</td><td>${num(e.n)}개</td><td>${won(e.price)}</td><td>${pl}</td></tr>`;
+  });
+  $('history').innerHTML = rows.length ? '<table><tr><th>시각</th><th>종류</th><th>구분</th><th>수량</th><th>단가</th><th>실현 손익</th></tr>' + rows.join('') + '</table>' : '<p class="dim">아직 기록이 없어요. 매수·매도 버튼을 누르면 쌓여요.</p>';
 }
 function trade(hold, bal, side, n, price) {
   if (!Number.isInteger(n) || n < 1) return {error: '수량을 1 이상의 정수로 입력하세요.'};
@@ -459,10 +472,15 @@ function select(c) {
   renderDetail();
 }
 
-// #bal=1000&super=8@47319 → 이 브라우저에 저장 (#뒤는 서버로 전송되지 않음)
+// #bal=1000&super=8@47319&log=sell,super,90,55462,26412 → 이 브라우저에 저장 (#뒤는 서버로 전송되지 않음)
+// log=구분,종류,수량,단가[,평균매수가(매도 손익 계산용)] — 지난 거래를 내역에 직접 추가
 for (const [k, v] of new URLSearchParams(location.hash.slice(1))) {
   const [qty, avg] = v.split('@').map(Number);
-  if (k === 'bal' && Number.isFinite(qty)) store.set('bal', qty);
+  if (k === 'log') {
+    const [side, id, n, price, cost] = v.split(',');
+    if ((side === 'buy' || side === 'sell') && COINS.some(c => c.id === id) && n > 0 && price > 0)
+      addLog({t: Date.now(), side, id, n: +n, price: +price, pl: side === 'sell' && cost > 0 ? profit(+n, +cost, +price) : null});
+  } else if (k === 'bal' && Number.isFinite(qty)) store.set('bal', qty);
   else if (COINS.some(c => c.id === k) && qty >= 0 && avg >= 0) store.set('hold:' + k, JSON.stringify({qty, avg}));
 }
 if (location.hash) history.replaceState(null, '', location.pathname);
@@ -477,6 +495,8 @@ $('now').addEventListener('input', () => { store.set(STAMP + coin.id, $('now').v
 for (const side of ['buy', 'sell']) $(side).addEventListener('click', () => {
   const n = Number($('qty').value), r = trade(holdOf(coin), balance(), side, n, nowOf(coin));
   if (r.error) { $('msg').textContent = r.error; return; }
+  const held = holdOf(coin), price = nowOf(coin);
+  addLog({t: Date.now(), side, id: coin.id, n, price, pl: side === 'sell' && held.avg ? profit(n, held.avg, price) : null});
   store.set('hold:' + coin.id, JSON.stringify(r.hold)); store.set('bal', r.bal); showBal(r.bal);
   const cmd = side === 'buy' ? '/마카롱구매' : '/마카롱판매';
   navigator.clipboard?.writeText(cmd).catch(() => {});
